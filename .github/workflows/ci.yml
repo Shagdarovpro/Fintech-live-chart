@@ -1,0 +1,40 @@
+name: Flutter CI
+
+# Пайплайн запускается при пуше в main или при создании PR
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Загружаем код из репозитория
+      - uses: actions/checkout@v4
+
+      # 2. Устанавливаем Java (нужна для работы Flutter/Android окружения)
+      - uses: actions/setup-java@v3
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      # 3. Устанавливаем Flutter
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          flutter-version: '3.x' # Использует последнюю стабильную версию 3.x
+
+      # 4. Получаем зависимости
+      - name: Install dependencies
+        run: flutter pub get
+
+      # 5. Проверяем линтером (Static Analysis)
+      - name: Analyze project source
+        run: flutter analyze
+
+      # 6. Запускаем наши Unit-тесты
+      - name: Run tests
+        run: flutter test
