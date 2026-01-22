@@ -27,17 +27,6 @@ Data Handling: fpdart for Functional Programming (Either type for error handling
 
 Visuals: fl_chart for smooth, performant line charts.
 
-🏗 Project Structure
-Plaintext
-
-lib/
-├── core/               # Shared utilities, failures, and themes
-├── features/           # Feature-based modules
-│   └── chart/          # Chart module
-│       ├── data/       # Models, DTOs, and WebSocket implementations
-│       ├── domain/     # Pure business logic (Entities, Use Cases, Repositories)
-│       └── presentation/ # BLoC and UI components (Widgets, Pages)
-└── injection_container.dart # Dependency Injection setup
 🛡 Security & Best Practices (2026 Standards)
 Error Handling: Implemented using the Either monad to ensure all failure states (connection loss, API errors) are handled at the UI level.
 
