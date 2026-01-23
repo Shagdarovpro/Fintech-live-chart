@@ -1,29 +1,31 @@
-import '../../domain/entities/price_point.dart';
+part of 'chart_bloc.dart';
 
-abstract class ChartState {
-  final List<PricePoint> points;
+abstract class ChartState extends Equatable {
+  const ChartState();
   
-  const ChartState(this.points);
+  @override
+  List<Object?> get props => [];
 }
 
-// Начальное состояние
-class ChartInitial extends ChartState {
-  ChartInitial() : super([]);
+class ChartInitial extends ChartState {}
+
+class ChartLoading extends ChartState {}
+
+// Вот этот класс, который "не видит" твой ChartPage
+class ChartLoaded extends ChartState {
+  final List<PricePoint> points;
+
+  const ChartLoaded(this.points);
+
+  @override
+  List<Object?> get props => [points];
 }
 
-// Состояние загрузки (первое подключение к сокету)
-class ChartLoading extends ChartState {
-  ChartLoading() : super([]);
-}
-
-// Состояние с данными (основное для графика)
-class ChartDataUpdated extends ChartState {
-  const ChartDataUpdated(super.points);
-}
-
-// Состояние ошибки
 class ChartError extends ChartState {
   final String message;
-  
-  ChartError(this.message) : super([]);
+
+  const ChartError(this.message);
+
+  @override
+  List<Object?> get props => [message];
 }

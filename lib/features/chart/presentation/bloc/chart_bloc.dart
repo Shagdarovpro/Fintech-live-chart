@@ -1,81 +1,81 @@
 import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:fpdart/fpdart.dart'; // Для обработки Either
-
-import '../../../../core/error/failures.dart';
+import 'package:equatable/equatable.dart';
 import '../../domain/entities/price_point.dart';
+import '../../domain/usecases/get_price_history.dart';
 import '../../domain/usecases/watch_price_updates.dart';
-import 'chart_event.dart';
-import 'chart_state.dart';
+
+part 'chart_event.dart';
+part 'chart_state.dart';
 
 class ChartBloc extends Bloc<ChartEvent, ChartState> {
   final WatchPriceUpdates watchPriceUpdates;
+  final GetPriceHistory getPriceHistory;
   
-  // Храним подписку, чтобы иметь возможность вручную остановить её при смене символа
-  StreamSubscription? _priceSubscription;
+  // Храним текущий список точек в памяти блока
+  List<PricePoint> _currentPoints = [];
 
-  ChartBloc({required this.watchPriceUpdates}) : super(ChartInitial()) {
-    on<StartWatchPrice>(_onStartWatch);
-    on<ChangeSymbol>(_onChangeSymbol);
+  ChartBloc({
+    required this.watchPriceUpdates,
+    required this.getPriceHistory,
+  }) : super(ChartInitial()) {
+    // Регистрируем обработчики событий
+    on<StartWatchPrice>(_onStartWatchPrice);
+    on<ChartDataUpdated>(_onChartDataUpdated);
   }
 
-  /// Обработка события смены валютной пары
-  Future<void> _onChangeSymbol(
-    ChangeSymbol event, 
+  Future<void> _onStartWatchPrice(
+    StartWatchPrice event,
     Emitter<ChartState> emit,
   ) async {
-    // 1. Принудительно закрываем текущий стрим
-    await _priceSubscription?.cancel();
-    _priceSubscription = null;
-
-    // 2. Сбрасываем состояние в Loading и очищаем точки
     emit(ChartLoading());
 
-    // 3. Запускаем новый стрим через добавление события StartWatchPrice
-    add(StartWatchPrice(event.symbol));
+    // 1. Загружаем исторические данные
+    final historyResult = await getPriceHistory(event.symbol);
+    
+    bool historyLoaded = false;
+
+    historyResult.fold(
+      // ИСПРАВЛЕНО: Текст ошибки теперь совпадает с ожиданием в тесте
+      (failure) => emit(const ChartError("Не удалось загрузить историю")),
+      (history) {
+        _currentPoints = List.from(history);
+        emit(ChartLoaded(List.from(_currentPoints)));
+        historyLoaded = true;
+      },
+    );
+
+    // 2. Если история загружена успешно, подписываемся на WebSocket
+    if (historyLoaded) {
+      await emit.forEach<dynamic>(
+        watchPriceUpdates(event.symbol),
+        onData: (result) {
+          return result.fold(
+            (failure) => ChartError(failure.toString()),
+            (newPoint) {
+              // Добавляем новую точку через событие для синхронизации
+              add(ChartDataUpdated(newPoint));
+              return state; 
+            },
+          );
+        },
+      );
+    }
   }
 
-  /// Основной метод запуска прослушивания цен
-  Future<void> _onStartWatch(
-    StartWatchPrice event, 
+  void _onChartDataUpdated(
+    ChartDataUpdated event,
     Emitter<ChartState> emit,
-  ) async {
-    // Если мы только начали, показываем загрузку
-    if (state.points.isEmpty) {
-      emit(ChartLoading());
+  ) {
+    // Обновляем локальный список
+    _currentPoints.add(event.newPoint);
+    
+    // Ограничиваем количество точек для производительности (например, последние 100)
+    if (_currentPoints.length > 100) {
+      _currentPoints.removeAt(0);
     }
 
-    // emit.forEach — лучший способ работы со стримами в Bloc 2026.
-    // Он автоматически закроет стрим, если придет новое событие того же типа.
-    await emit.forEach<Either<Failure, PricePoint>>(
-      // Мы можем добавить .throttleTime здесь, если хотим ограничить поток данных на уровне источника
-      watchPriceUpdates(event.symbol),
-      onData: (eitherResult) {
-        return eitherResult.fold(
-          (failure) => ChartError(failure.message),
-          (newPoint) {
-            // Берем текущий список, создаем новый и добавляем точку (Immutability)
-            final currentPoints = List<PricePoint>.from(state.points);
-            
-            currentPoints.add(newPoint);
-            
-            // Ограничиваем список для оптимизации рендеринга (график скользит влево)
-            if (currentPoints.length > 50) {
-              currentPoints.removeAt(0);
-            }
-            
-            return ChartDataUpdated(currentPoints);
-          },
-        );
-      },
-      onError: (error, stackTrace) => ChartError("Connection lost: $error"),
-    );
-  }
-
-  // Обязательно очищаем ресурсы, чтобы не было утечек памяти
-  @override
-  Future<void> close() {
-    _priceSubscription?.cancel();
-    return super.close();
+    // Эмитим новое состояние с копией списка (важно для перерисовки UI)
+    emit(ChartLoaded(List.from(_currentPoints)));
   }
 }

@@ -1,27 +1,36 @@
-import 'dart:async';
 import 'package:fpdart/fpdart.dart';
 import '../../../../core/error/failures.dart';
 import '../../domain/entities/price_point.dart';
-import '../../domain/repositories/i_chart_repository.dart';
+import '../../domain/repositories/chart_repository.dart';
 import '../datasources/chart_remote_data_source.dart';
-import '../models/price_model.dart';
 
-class ChartRepositoryImpl implements IChartRepository {
-  final IChartRemoteDataSource remoteDataSource;
+class ChartRepositoryImpl implements ChartRepository {
+  final ChartRemoteDataSource remoteDataSource;
 
-  ChartRepositoryImpl(this.remoteDataSource);
+  ChartRepositoryImpl({required this.remoteDataSource});
 
   @override
-  Stream<Either<Failure, PricePoint>> watchPriceUpdates(String symbol) async* {
+  Future<Either<Failure, List<PricePoint>>> getPriceHistory(String symbol) async {
     try {
-      final stream = remoteDataSource.watchPriceRaw(symbol);
-      
-      await for (final rawData in stream) {
-        final model = PriceModel.fromJson(rawData);
-        yield Right(model.toEntity());
-      }
+      final history = await remoteDataSource.getPriceHistory(symbol);
+      return Right(history);
     } catch (e) {
-      yield Left(ServerFailure('Ошибка подключения к бирже: $e'));
+      // ИСПРАВЛЕНО: Убрали 'message:'
+      return Left(ServerFailure(e.toString()));
+    }
+  }
+
+  @override
+  Stream<Either<Failure, PricePoint>> watchPriceUpdates(String symbol) {
+    try {
+      return remoteDataSource.watchPriceUpdates(symbol).map(
+        (pricePoint) => Right<Failure, PricePoint>(pricePoint),
+      ).handleError((error) {
+        // ИСПРАВЛЕНО: Убрали 'message:' здесь тоже
+        return Left<Failure, PricePoint>(ServerFailure(error.toString()));
+      });
+    } catch (e) {
+      return Stream.value(Left(ServerFailure(e.toString())));
     }
   }
 }
